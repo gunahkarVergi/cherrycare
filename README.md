@@ -100,8 +100,9 @@ The repository is an npm workspaces monorepo managed from the root `package.json
 | Run frontend in dev mode | `npm run dev:frontend` | |
 | Run backend in production mode | `npm start` | Starts the backend workspace; requires a configured `backend/.env`, a running PostgreSQL and a running Redis |
 | Build | `npm run build` | Production build of the frontend with Vite into `frontend/dist`. The backend is plain Node.js and has no compile step |
-| Lint | `npm run lint` | Runs ESLint on the frontend workspace. It currently reports pre-existing issues (mostly `react-refresh/only-export-components` and unused variables); fixing them is planned together with the code-quality automation work |
-| Test | `npm test` | Runs `test` in every workspace that defines one (`--if-present`). No tests are defined yet; test automation is planned |
+| Lint | `npm run lint` | Runs ESLint across both `backend/src` and `frontend/src` (enforced automatically via Husky `pre-commit` hooks) |
+| Test | `npm test` | Runs Node.js unit tests (`node --test`) for JWT utilities and authentication/authorization middlewares |
+| Docs | `npm run docs` | Generates HTML API reference documentation from JSDoc comments into `docs/reference/` |
 | Package | `npm run package` | Builds, then writes one `.tgz` per workspace into `artifacts/` |
 | Bump version | `npm run release:patch` | Bumps the patch version in the root and both workspaces (see below) |
 | Clean | `npm run clean` | Removes `artifacts/` and `frontend/dist` |
@@ -144,6 +145,15 @@ Release notes are recorded manually in [`CHANGELOG.md`](CHANGELOG.md) ([Keep a C
 ```bash
 tar -tzf artifacts/<archive-name>.tgz
 ```
+
+## ✅ Quality Assurance, Logging & Documentation
+
+- **Static Code Analysis:** Configured in [`eslint.config.js`](eslint.config.js) (backend) and [`frontend/eslint.config.js`](frontend/eslint.config.js) (frontend). Run via `npm run lint`.
+- **Pre-commit Hooks:** Managed with **Husky** and **lint-staged** ([`.husky/pre-commit`](.husky/pre-commit) and `package.json`). Automatically lints staged JS/JSX files before every commit.
+- **Structured Logging:** Implemented with **Winston** in [`backend/src/utils/logger.js`](backend/src/utils/logger.js) across `debug`, `info`, `warn`, and `error` levels.
+- **Unit Tests:** Located in [`backend/tests/`](backend/tests/) (`jwt.test.js`, `authMiddleware.test.js`). Run via `npm test`.
+- **Reference Documentation:** Generated from JSDoc comments (`jsdoc.json`) into `docs/reference/` using `npm run docs`.
+- **User Tutorial:** See [`docs/tutorials/tutorial.md`](docs/tutorials/tutorial.md) for a step-by-step walkthrough.
 
 ## 🗄️ Database Schema
 

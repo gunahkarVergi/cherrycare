@@ -1,0 +1,11 @@
+{
+  "source": {
+    "include": ["backend/src/utils", "backend/src/middlewares", "backend/src/controllers"],
+    "includePattern": ".+\\.js$"
+  },
+  "opts": {
+    "destination": "docs/reference",
+    "recurse": true,
+    "readme": "README.md"
+  }
+}
