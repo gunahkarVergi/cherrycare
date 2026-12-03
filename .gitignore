@@ -25,3 +25,5 @@ build/
 *.sln
 *.sw?
 artifacts/
+backend/logs/
+docs/reference/
