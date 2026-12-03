@@ -1,4 +1,6 @@
 import express from "express";
+import pool from "../config/db.js";
+import logger from "../utils/logger.js";
 import {
   getAllUsers,
   changeUserRole,
@@ -24,86 +26,65 @@ router.get("/applications", authenticate, authorize("admin"), getAllApplications
 
 // Update application status route - WITH AUTH!
 router.patch("/applications/:id", authenticate, authorize("admin"), async (req, res) => {
-    try {
-      const { id } = req.params;
-      const { status } = req.body;
-      const { emitNotification } = req.app.locals;
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const { emitNotification } = req.app.locals;
 
-      // Update the application in database
-      const [result] = await pool.query(
-        "UPDATE financing_applications SET status = ? WHERE id = ?",
-        [status, id]
-      );
+    const updateRes = await pool.query(
+      "UPDATE financing_applications SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *",
+      [status, id]
+    );
 
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ error: "Application not found" });
-      }
-
-      // Get the updated application with user info
-      const [applicationRows] = await pool.query(
-        "SELECT fa.*, u.first_name, u.last_name FROM financing_applications fa JOIN users u ON fa.user_id = u.id WHERE fa.id = ?",
-        [id]
-      );
-
-      const updatedApplication = applicationRows[0];
-
-      // Create notification for the user
-      const notification = {
-        message: `Your application for "${updatedApplication.service_name}" has been ${status}`,
-        type: "application_update",
-        is_read: false,
-        user_id: updatedApplication.user_id,
-        application_id: updatedApplication.id,
-      };
-
-      // Save notification to database
-      const [notificationResult] = await pool.query(
-        "INSERT INTO notifications (message, type, is_read, user_id, application_id, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
-        [
-          notification.message,
-          notification.type,
-          notification.is_read,
-          notification.user_id,
-          notification.application_id,
-        ]
-      );
-
-      const savedNotification = {
-        id: notificationResult.insertId,
-        ...notification,
-        created_at: new Date(),
-      };
-
-      // Emit real-time notification to the user
-      emitNotification(updatedApplication.user_id, savedNotification);
-
-      res.json({
-        success: true,
-        application: updatedApplication,
-        notification: savedNotification,
-      });
-    } catch (error) {
-      console.error("Error updating application:", error);
-      res.status(500).json({ error: "Failed to update application" });
+    if (updateRes.rowCount === 0) {
+      logger.warn("Admin attempted to update non-existent application", { applicationId: id, adminId: req.user.id });
+      return res.status(404).json({ error: "Application not found" });
     }
-  }
-);
 
-// When a new application is submitted, notify admins (this might be in financingRoutes.js)
+    const appRes = await pool.query(
+      "SELECT fa.*, u.first_name, u.last_name FROM financing_applications fa JOIN users u ON fa.user_id = u.id WHERE fa.id = $1",
+      [id]
+    );
+    const updatedApplication = appRes.rows[0];
+
+    const notifRes = await pool.query(
+      "INSERT INTO notifications (message, type, is_read, user_id, application_id, created_at) VALUES ($1, $2, $3, $4, $5, NOW()) RETURNING *",
+      [
+        `Your application for "${updatedApplication.service_name}" has been ${status}`,
+        "application_update",
+        false,
+        updatedApplication.user_id,
+        updatedApplication.id,
+      ]
+    );
+
+    const savedNotification = notifRes.rows[0];
+    emitNotification(updatedApplication.user_id, savedNotification);
+    logger.info("Application status updated by admin", { applicationId: id, status, adminId: req.user.id });
+
+    res.json({
+      success: true,
+      application: updatedApplication,
+      notification: savedNotification,
+    });
+  } catch (error) {
+    logger.error("Error updating application status", { error: error.message, applicationId: req.params.id });
+    res.status(500).json({ error: "Failed to update application" });
+  }
+});
+
+// Notify admins when a new application is submitted
 router.post("/applications/notify-admins", authenticate, async (req, res) => {
   try {
     const { applicationId } = req.body;
     const { emitToAdmins } = req.app.locals;
 
-    // Get application details
-    const [applicationRows] = await pool.query(
-      "SELECT fa.*, u.first_name, u.last_name FROM financing_applications fa JOIN users u ON fa.user_id = u.id WHERE fa.id = ?",
+    const appRes = await pool.query(
+      "SELECT fa.*, u.first_name, u.last_name FROM financing_applications fa JOIN users u ON fa.user_id = u.id WHERE fa.id = $1",
       [applicationId]
     );
+    const application = appRes.rows[0];
 
-    const application = applicationRows[0];
-
-    // Create notification for admins
     const adminNotification = {
       message: `New application submitted: "${application.service_name}" by ${application.first_name} ${application.last_name}`,
       type: "new_application",
@@ -111,14 +92,11 @@ router.post("/applications/notify-admins", authenticate, async (req, res) => {
       application_id: application.id,
     };
 
-    // Save notification for all admins
-    const [adminUsers] = await pool.query(
-      'SELECT id FROM users WHERE role = "admin"'
-    );
+    const adminUsersRes = await pool.query("SELECT id FROM users WHERE role = 'admin'");
 
-    for (const admin of adminUsers) {
+    for (const admin of adminUsersRes.rows) {
       await pool.query(
-        "INSERT INTO notifications (message, type, is_read, user_id, application_id, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
+        "INSERT INTO notifications (message, type, is_read, user_id, application_id, created_at) VALUES ($1, $2, $3, $4, $5, NOW())",
         [
           adminNotification.message,
           adminNotification.type,
@@ -129,15 +107,15 @@ router.post("/applications/notify-admins", authenticate, async (req, res) => {
       );
     }
 
-    // Emit to all connected admins
     emitToAdmins({
       ...adminNotification,
       created_at: new Date(),
     });
 
+    logger.debug("Admins notified of new financing application", { applicationId, adminCount: adminUsersRes.rowCount });
     res.json({ success: true });
   } catch (error) {
-    console.error("Error notifying admins:", error);
+    logger.error("Error notifying admins", { error: error.message });
     res.status(500).json({ error: "Failed to notify admins" });
   }
 });

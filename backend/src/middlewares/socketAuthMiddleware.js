@@ -12,7 +12,7 @@ export const authenticateSocket = (socket, next) => {
     socket.userId = decoded.id;
     socket.userRole = decoded.role;
     next();
-  } catch (err) {
+  } catch (_err) {
     next(new Error('Authentication error'));
   }
 };
