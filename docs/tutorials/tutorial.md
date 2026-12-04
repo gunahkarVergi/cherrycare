@@ -17,7 +17,7 @@ Clone the repository and install all monorepo dependencies from the root folder:
 ```bash
 git clone https://github.com/gunahkarVergi/cherrycare.git
 cd cherrycare
-npm ci
+npm install
 ```
 
 Configure the environment variables for both workspaces:
